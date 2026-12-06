@@ -112,7 +112,8 @@ function Invoke-GhApi {
         $all = @('-s', '-S', '-w', "`n%{http_code}") + $proxyArgs + @('-X', $Method) + $headers + @($Url)
         if ($Body) { $all += @('-d', $Body) }
         $raw = & $curl @all 2>&1
-        $out = ($raw | Out-String).TrimEnd()
+        $out = ($raw | Where-Object { $_ -is [string] }) -join "`n"
+        $out = $out.TrimEnd()
         $idx = $out.LastIndexOf("`n")
         $code = $out.Substring($idx + 1).Trim()
         $resp = if ($idx -ge 0) { $out.Substring(0, $idx) } else { '' }
@@ -144,29 +145,28 @@ function Invoke-GhApi {
 }
 
 # ---------------- Token 获取 ----------------
-if (-not $Status) {
-    if (-not $Token) { $Token = $env:GITHUB_TOKEN }
-    if (-not $Token) {
-        # 尝试 git credential 存储取 github.com 凭据
-        $git = Get-Command git -ErrorAction SilentlyContinue
-        if ($git) {
-            Write-Log '信息' '尝试从 git credential 存储读取 github.com 凭据...'
-            $credInput = "protocol=https`nhost=github.com`n"
-            $cred = $credInput | & $git credential fill 2>$null
-            if ($cred) {
-                $kv = @{}
-                foreach ($line in $cred) {
-                    $p = $line.IndexOf('=')
-                    if ($p -gt 0) { $kv[$line.Substring(0, $p)] = $line.Substring($p + 1) }
-                }
-                if ($kv['password']) { $Token = $kv['password'] }
+# 注意: -Status 也要查询 API, 同样需要 Token, 不能跳过获取逻辑
+if (-not $Token) { $Token = $env:GITHUB_TOKEN }
+if (-not $Token) {
+    # 尝试 git credential 存储取 github.com 凭据
+    $git = Get-Command git -ErrorAction SilentlyContinue
+    if ($git) {
+        Write-Log '信息' '尝试从 git credential 存储读取 github.com 凭据...'
+        $credInput = "protocol=https`nhost=github.com`n"
+        $cred = $credInput | & $git credential fill 2>$null
+        if ($cred) {
+            $kv = @{}
+            foreach ($line in $cred) {
+                $p = $line.IndexOf('=')
+                if ($p -gt 0) { $kv[$line.Substring(0, $p)] = $line.Substring($p + 1) }
             }
+            if ($kv['password']) { $Token = $kv['password'] }
         }
     }
-    if (-not $Token) {
-        Write-Log '失败' '未取得 GitHub Token: 请传 -Token、设置 GITHUB_TOKEN 环境变量, 或 git credential 存储已有 github.com 凭据'
-        exit 1
-    }
+}
+if (-not $Token) {
+    Write-Log '失败' '未取得 GitHub Token: 请传 -Token、设置 GITHUB_TOKEN 环境变量, 或 git credential 存储已有 github.com 凭据'
+    exit 1
 }
 
 # ---------------- Status：只查看 ----------------
@@ -177,6 +177,10 @@ if ($Status) {
         exit 1
     }
     $json = $r.Body | ConvertFrom-Json
+    if (-not $json.workflow_runs) {
+        Write-Log '信息' '该 workflow 暂无运行记录（触发一次后再查看）'
+        exit 0
+    }
     foreach ($run in $json.workflow_runs) {
         Write-Host ("{0}  {1}  {2}  #{3}  {4}" -f $run.created_at, $run.status, $run.conclusion, $run.run_number, $run.html_url)
     }
