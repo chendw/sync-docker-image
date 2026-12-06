@@ -100,8 +100,17 @@ jobs:
             printf '%s' "$out" > /tmp/image-sync-targets.txt
           else
             # preset：直接复用仓库内 image-sync.sh 的内置清单（单一维护点）
+            # 兼容两种仓库布局：本仓（image-sync/）与 ai-install 主仓（github/image-sync/）
+            script=""
+            for cand in image-sync/image-sync.sh github/image-sync/image-sync.sh; do
+              [ -f "$cand" ] && script="$cand" && break
+            done
+            if [ -z "$script" ]; then
+              echo "[失败] 未找到 image-sync.sh（检查仓库布局）" >&2
+              exit 1
+            fi
             awk 'BEGIN{inf=0} /^TARGETS="/{inf=1;next} /^"$/{inf=0} inf{print}' \
-              github/image-sync/image-sync.sh > /tmp/image-sync-targets.txt
+              "$script" > /tmp/image-sync-targets.txt
             if [ ! -s /tmp/image-sync-targets.txt ]; then
               echo "[失败] 未从 image-sync.sh 提取到 TARGETS 清单" >&2
               exit 1
@@ -129,9 +138,9 @@ jobs:
             [ -z "$line" ] && continue
             IFS='|' read -r -a parts <<< "$line"
             name_tag="${parts[$(( ${#parts[@]} - 1 ))]}"
-            dst="$REGISTRY/$NAMESPACE/"
-            [ "$FLAT" != "true" ] && dst="$dst$TARGET_PREFIX/"
-            dst="$dst$name_tag"
+            dst="$REGISTRY/$NAMESPACE"
+            [ "$FLAT" != "true" ] && [ -n "$TARGET_PREFIX" ] && dst="$dst/$TARGET_PREFIX"
+            dst="$dst/$name_tag"
             ok=0
             for ((i=1; i<${#parts[@]}-1; i++)); do
               src="${parts[$i]}"
