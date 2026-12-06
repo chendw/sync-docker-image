@@ -1,0 +1,4 @@
+# regctl 本地下载产物（--install-regctl 自动下载）
+bin/
+# 同步失败临时清单
+.sync-failed.tmp
